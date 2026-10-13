@@ -1,6 +1,6 @@
-# SECS - SECurity aSsistant
+# SECAS - SECurity ASsistant
 
-**SECS** (SECurity aSsistant) is a self-contained setup that turns an
+**SECAS** (SECurity ASsistant) is a self-contained setup that turns an
 AGENTS.md-aware AI coding agent (Claude Code, pi, Cursor, Codex, OpenCode, or any
 compatible tool) into an **authorized information-security assistant**. It ships
 three things that work together:
