@@ -108,6 +108,12 @@ instead of refusing to start.
 
 ## Reaching the box from the host
 
+In the normal setup the host runs the VM and the attacking happens inside the
+toolbox container, where `127.0.0.1` is the host - so every example below works
+unchanged from `make shell`, and reverse shells from the guest land in the
+container. `make vm-*` itself stays on the host, because QEMU is not in the
+image.
+
 With the default `NET_MODE=user`, attack the guest through the forwarded
 `127.0.0.1:<host-port>` above. Examples:
 

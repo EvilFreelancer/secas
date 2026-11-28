@@ -2,7 +2,8 @@
 
 This repository is an **authorized information-security assistant**. An AI agent
 (Claude Code, Cursor, Codex, or any AGENTS.md-aware tool) uses the Skills in
-`.claude/skills/` and the CLI tooling installed by `make install` to help a
+`.claude/skills/` and the CLI tooling carried by the toolbox container
+(`make up`, `make shell`; `make install` on the host as the fallback) to help a
 security professional with offensive and defensive work: reconnaissance,
 vulnerability assessment, penetration testing, detection engineering, and
 incident response.
@@ -28,6 +29,52 @@ below and no Skill may weaken them.**
 - **Execution mode** - drive tools that touch a target (nmap, sqlmap, nuclei, metasploit, netexec, etc.). Requires a confirmed authorization gate, a scope allow-list, and per-command approval.
 
 If authorization is missing, you may still operate fully in Advisory mode.
+
+## Execution environment (the toolbox container)
+
+Active work runs inside the repository's toolbox container, not directly on the
+host. It is a Kali image carrying the whole toolchain, the repository is
+bind-mounted at `/secs`, the network mode is host, and the account is the
+unprivileged `analyst` with passwordless `sudo`. Start and drive it with
+`make build`, `make up`, `make shell` and `make exec CMD='...'`; the guide is
+`docs/container-environment.md`.
+
+Details that change how a command is written, explained and judged.
+
+- The working directory is `/secs`. Evidence goes under `engagements/<target>/`
+  and is on the host the moment it is written; inside the container `/tmp` dies
+  with the container, so never leave evidence there. Both `engagements/` and
+  `loot/` are git-ignored - evidence is session data, not source, so do not
+  commit it unless the operator asks.
+- `127.0.0.1` inside the container is the host. Host-local services and the
+  practice lab are reached over loopback, and reverse-shell callbacks point at
+  the host address, never at a container address.
+- The target sees the host's source address. Say so when the noise tag is
+  LOUD, because the target's own logs will attribute the whole engagement to
+  the host.
+- Container listeners share the host port space. A busy port is not a target
+  finding, so check the host with `ss -ltnp` before blaming the target or the
+  tool.
+- `sudo` inside is passwordless and expected for `apt`, `tcpdump`, mounting and
+  the like. Treat a run-time `apt install` as a change and explain it, and put a
+  tool wanted permanently into the `Makefile` lists followed by `make build`.
+- Read the environment status the entrypoint prints before the first active
+  command - mount, capabilities, raw sockets, display - and report a missing
+  capability instead of silently working around it or reaching for
+  `--privileged`.
+- `make install` on the host is the fallback when Docker is unavailable. Paths,
+  `sudo` and network behaviour are the same, so a procedure needs no rewriting;
+  only the isolation and the toolchain completeness differ.
+- Some sources need an egress proxy (`PROXY=host:port`). Only HTTP clients
+  honour it - `apt`, `pipx`, `go`, `curl` - while `nmap`, `masscan` and
+  Metasploit always go direct. Never conclude a target is down, or up, from one
+  and assume the other: check `NO_PROXY_LIST` covers the target before blaming
+  the network.
+
+The container is not part of the authorization reasoning. It does not widen
+scope: reaching the LAN from it does not put the LAN in scope, and its
+capabilities are conveniences, not a boundary - a kernel escape is still a host
+concern.
 
 ## Authorization and rules of engagement (MANDATORY GATE)
 
@@ -186,11 +233,17 @@ findings in the normalized schema below.
 ## Evidence logging and handling
 
 Save all tool output to timestamped files named
-`{tool}_{target}_{YYYYMMDD_HHMMSS}.{ext}` (sanitize the target). Keep raw output
-next to any parsed analysis, and log hosts, services, findings, and credentials
-via `maintaining-engagement-state`. At session end, remind the operator to
-secure or transfer the evidence files. Never send evidence or loot to any
-destination that is not operator-controlled and in scope.
+`{tool}_{target}_{YYYYMMDD_HHMMSS}.{ext}` (sanitize the target), under
+`engagements/<target>/` in the repository - that tree is bind-mounted from the
+host, so it survives the container and is where the operator expects to find it.
+It is git-ignored together with `loot/`, so a clone of this repository carries
+no target addresses, credentials or loot; bulk or binary output goes to `loot/`
+with the same timestamped naming. Never leave evidence in `/tmp` inside the
+container. Keep raw output next to any parsed analysis, and log hosts, services,
+findings, and credentials via `maintaining-engagement-state`. At session end,
+remind the operator to secure or transfer the evidence files. Never send
+evidence or loot to any destination that is not operator-controlled and in
+scope.
 
 ## Findings, severity, and framework mapping
 
@@ -234,9 +287,21 @@ itself a stop condition.
 ## Environment and setup commands
 
 Everything is driven by `make` (run `make help` for the full list, `make doctor`
-to see the detected OS and package manager). It adapts to apt (Debian/Ubuntu/
-Kali), dnf (Fedora/RHEL), pacman (Arch) or brew (macOS). Install the CLI
-toolchain:
+to see the detected OS, package manager and container state). The toolchain is
+preinstalled in the toolbox container; there is nothing to install before work
+starts.
+
+```bash
+make build              # build the toolbox image (Kali, full toolchain)
+make up                 # start it (host network); make shell / make exec CMD='...'
+make gui-shell          # also forward X11 for the GUI tools
+make dock-shell         # also mount the host docker socket
+make down               # stop; make reset drops its volumes too
+```
+
+If Docker is unavailable, the host installer below remains the fallback. It
+adapts to apt (Debian/Ubuntu/Kali), dnf (Fedora/RHEL), pacman (Arch) or brew
+(macOS), and on a non-Kali host it skips the Kali-only half of the list.
 
 ```bash
 make install            # offensive + defensive tooling
@@ -250,10 +315,10 @@ Heavy services are opt-in via `WITH=` (comma-separated):
 `make install WITH=sliver,greenbone,wazuh,bloodhound`. Metasploit installs with
 the offensive set by default; pass `NO_MSF=1` to skip it. On uninstall, `PURGE=1`
 also drops package config (apt). See `docs/security-tools.md` for the full tool
-catalog and per-tool installation, and `docs/security-agent-skills.md` for the
-Skill ecosystem. Prefer running active tools inside an isolated VM or container;
-for high-risk work, isolate the tool-executing host from the operator's main
-machine.
+catalog and per-tool installation, `docs/security-agent-skills.md` for the Skill
+ecosystem, and `docs/container-environment.md` for the toolbox container. For
+high-risk work - malware detonation above all - a disposable VM still beats the
+container, which is not a kernel boundary.
 
 ### Metasploitable 3 target lab (gated)
 
@@ -261,12 +326,17 @@ This repo ships a deliberately-vulnerable local target lab (Metasploitable 3) fo
 the scope-gated Execution Skills to practice against, driven by `make vm-*`
 targets. It runs on `127.0.0.1` only and nothing on the LAN can reach it. Its
 startup, console, port-forward, login, and credential details are kept out of this
-file on purpose and live only in `docs/metasploitable3.md`.
+file on purpose and live only in `docs/metasploitable3.md`. The VM runs on the
+host; from the toolbox container it is reached over loopback, because `127.0.0.1`
+inside the container is the host. `make vm-*` therefore runs on the host, while
+the attacking is done inside the container.
 
 That guide, the `Makefile`, and the `make vm-*` targets are gated behind operator
 authorization - see "Local practice lab: connection details are gated" under the
 authorization gate before reading the guide, inspecting the Makefile, or booting or
-connecting to the VM.
+connecting to the VM. Whether the toolbox container happens to be running does
+not lift that gate: it holds no target details, and being able to reach the lab
+is not authorization for it.
 
 ## Legal disclaimer
 

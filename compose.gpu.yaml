@@ -1,0 +1,16 @@
+# Overlay: pass the host GPUs into the container for hashcat (and anything else
+# OpenCL).
+#
+#   make gpu-shell        # or: GPU=1 make up
+#
+# Covers Intel and AMD via /dev/dri. For an NVIDIA card with the NVIDIA Container
+# Toolkit installed on the host, use `runtime: nvidia` in this file instead and
+# start through docker compose directly - the image already carries the ICD for
+# the vendor-neutral path.
+services:
+  secs:
+    devices:
+      - /dev/dri:/dev/dri
+    group_add:
+      - ${VIDEO_GID:-44}
+      - ${RENDER_GID:-993}

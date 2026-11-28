@@ -6,6 +6,16 @@ verified: 2026-07-27
 
 # Attacking Wireless Networks
 
+## Environment (this repo)
+
+The toolbox container shares the host network namespace, so the host's `wlp*` /
+`wlan*` interfaces are visible and `NET_ADMIN` allows monitor mode and injection.
+The consequence to state before touching anything: `airmon-ng`, `iw` and `kismet`
+operate on the host's real adapter, so enabling monitor mode drops the host's own
+Wi-Fi association. Record the adapter state going in, and restore managed mode
+and the original interface name when the work is done - it is host state, not
+target state, but the operator notices when it is left broken.
+
 ## When to Use
 
 - WiFi penetration testing

@@ -1,0 +1,16 @@
+# Engagement evidence stays local. It lands under engagements/<target>/ because
+# the tree must be visible to the operator and survive the container, but it is
+# deliberately not tracked: target addresses, credentials and loot are session
+# data, not source. Same for the loot scratch space.
+/engagements/
+/loot/
+
+# Container build leftovers.
+**/__pycache__/
+**/*.pyc
+
+# Editor and OS noise.
+**/.idea/
+**/.vscode/
+**/*.swp
+**/.DS_Store

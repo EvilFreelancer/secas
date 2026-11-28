@@ -43,6 +43,42 @@ PURGE        ?=
 DRY          ?=
 # set to 1 to preview package actions, change nothing
 
+# --- container front door (see docs/container-environment.md) ---
+X11          ?=
+# 1 = run the container with X11 forwarding for the GUI tools
+DOCKER       ?=
+# 1 = mount the host docker socket (container-security work)
+GPU          ?=
+# 1 = pass /dev/dri through for hashcat (Intel/AMD)
+PROXY        ?=
+# egress proxy host:port for package and vendor sources, e.g. 192.168.1.1:7891
+NO_PROXY_LIST ?= localhost,127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,.local
+# hosts and ranges that never go through the proxy (targets on the LAN)
+
+CONTAINER    ?= secs
+COMPOSE      ?= docker compose
+HOST_UID     ?= $(shell id -u)
+HOST_GID     ?= $(shell id -g)
+DOCKER_GID   ?= $(shell stat -c '%g' /var/run/docker.sock 2>/dev/null || echo 989)
+VIDEO_GID    ?= $(shell stat -c '%g' /dev/dri/card0 2>/dev/null || echo 44)
+RENDER_GID   ?= $(shell stat -c '%g' /dev/dri/renderD128 2>/dev/null || echo 993)
+export HOST_UID HOST_GID DOCKER_GID VIDEO_GID RENDER_GID
+# apt rejects a scheme-less proxy, git and pip prefer one, so normalise: keep a
+# given scheme, add http:// to a bare host:port, drop a trailing slash.
+ifneq ($(findstring ://,$(PROXY)),)
+PROXY_URL := $(patsubst %/,%,$(PROXY))
+else ifneq ($(strip $(PROXY)),)
+PROXY_URL := http://$(patsubst %/,%,$(PROXY))
+else
+PROXY_URL :=
+endif
+export PROXY_URL
+export NO_PROXY_LIST
+COMPOSE_ARGS  := -f compose.yaml \
+  $(if $(filter 1,$(X11)),-f compose.x11.yaml) \
+  $(if $(filter 1,$(DOCKER)),-f compose.docker.yaml) \
+  $(if $(filter 1,$(GPU)),-f compose.gpu.yaml)
+
 DIST    := dist
 LOG     := /tmp/secs-make.log
 RUN_LOG := $(DIST)/ms3-$(VARIANT).run.log
@@ -227,6 +263,7 @@ endef
 .DEFAULT_GOAL := help
 .NOTPARALLEL:
 .PHONY: help doctor \
+        build up shell exec down reset logs status gui-shell dock-shell gpu-shell _need-docker _x11-allow \
         install install-all install-offensive install-defensive install-dry \
         install-metasploit install-sliver install-greenbone install-wazuh \
         install-bloodhound _refresh _go-tools _netexec _with-extras \
@@ -253,6 +290,22 @@ help:
 	@echo "  Skip Metasploit: make install-offensive NO_MSF=1"
 	@echo "  apt purge:       make uninstall PURGE=1"
 	@echo ""
+	@echo "Container environment (recommended - see docs/container-environment.md):"
+	@echo "  make build              Build the toolbox image (full toolchain)"
+	@echo "  make up                 Start it in the background (host network)"
+	@echo "  make shell              Shell into it as the unprivileged analyst user"
+	@echo "  make exec CMD='nmap ...' Run one command inside it"
+	@echo "  make gui-shell          Shell with X11 forwarding (Burp, Ghidra, Cutter...)"
+	@echo "  make dock-shell         Shell with the host docker socket mounted"
+	@echo "  make gpu-shell          Shell with /dev/dri passed through (hashcat)"
+	@echo "  make status             Container state and image size"
+	@echo "  make logs               Tail the container log"
+	@echo "  make down               Stop it (volumes kept)"
+	@echo "  make reset              Stop it and delete its named volumes"
+	@echo ""
+	@echo "  Container knobs: X11=1 DOCKER=1 GPU=1 (each also has its own shell target)"
+	@echo "  Egress proxy: PROXY=host:port (e.g. PROXY=192.168.1.1:7891 make build); LAN stays direct"
+	@echo ""
 	@echo "Practice VM (Metasploitable 3, loopback-only):"
 	@echo "  make vm-download        Fetch the box and build $(DIST)/*.qcow2"
 	@echo "  make vm-run             Boot it in the background (RAM_MB=$(RAM_MB) CPUS=$(CPUS))"
@@ -278,6 +331,81 @@ doctor:
 	@for t in nmap sqlmap hydra hashcat radare2 tshark yara frida aws pipx go docker qemu-system-x86_64 msfconsole; do \
 	  if command -v $$t >/dev/null 2>&1; then printf '%s ' $$t; else printf '(%s) ' $$t; fi; done; echo
 	@[ "$(PKG)" = none ] && echo "warning: no supported package manager; only pipx/go tools can be installed" || true
+	@printf 'container   : '
+	@docker image inspect secs/toolbox:local >/dev/null 2>&1 && printf 'image built  ' || printf '(image not built - make build)  '
+	@docker ps --filter name=^/$(CONTAINER)$$ --format 'up {{.Status}}' 2>/dev/null | grep -q . && echo "repo mounted, analyst uid $(HOST_UID)" || echo "not running ('make up'); host toolchain is the fallback"
+
+# ============================================================================
+# Container environment
+# ============================================================================
+# The toolchain lives in an image, the repository is bind-mounted into the
+# container, and every active command runs inside it. Host installs are still
+# supported as a fallback (`make install`), but the container is the intended
+# operating environment: Kali packages, no host pollution, evidence in the
+# mounted tree. Full guide: docs/container-environment.md.
+_need-docker:
+	@command -v docker >/dev/null 2>&1 || { echo "docker not installed - see https://docs.docker.com/engine/install/"; exit 1; }
+	@docker info >/dev/null 2>&1 || { echo "docker daemon not reachable by $(shell id -un)"; exit 1; }
+
+# The catalog on one line, for the image build's single bulk apt call. Names the
+# distro does not carry are skipped there with --ignore-missing, the same way the
+# per-package installer skips them.
+print-lists:
+	@echo "$(OFFENSIVE) $(DEFENSIVE)"
+
+_x11-allow:
+	@if [ -n "$(DISPLAY)" ] && command -v xhost >/dev/null 2>&1; then xhost +local: >/dev/null; echo "x11: allowed local clients on $(DISPLAY)"; \
+	else echo "x11: DISPLAY unset or xhost missing - GUI tools will not open"; fi
+
+build: _need-docker
+	@echo "building secs/toolbox (installs the full toolchain, several minutes) ..."
+	@HOST_UID=$(HOST_UID) HOST_GID=$(HOST_GID) $(COMPOSE) $(COMPOSE_ARGS) build
+
+up: _need-docker
+	@$(if $(filter 1,$(X11)),$(MAKE) --no-print-directory _x11-allow,true)
+	@docker image inspect secs/toolbox:local >/dev/null 2>&1 || $(MAKE) --no-print-directory build
+	@HOST_UID=$(HOST_UID) HOST_GID=$(HOST_GID) $(COMPOSE) $(COMPOSE_ARGS) up -d
+	@echo "started '$(CONTAINER)' - 'make shell' to work inside it"
+
+shell: _need-docker
+	@docker ps --filter name=^/$(CONTAINER)$$ --format '{{.Names}}' 2>/dev/null | grep -q . \
+	  || $(MAKE) --no-print-directory up X11=$(X11) DOCKER=$(DOCKER)
+	@$(COMPOSE) $(COMPOSE_ARGS) exec $(CONTAINER) /usr/local/bin/secs-entrypoint zsh
+
+exec: _need-docker
+	@test -n '$(value CMD)' || { echo "usage: make exec CMD='nmap -sV 10.0.0.5'"; exit 2; }
+	@docker ps --filter name=^/$(CONTAINER)$$ --format '{{.Names}}' 2>/dev/null | grep -q . \
+	  || $(MAKE) --no-print-directory up
+	@printf '%s\n' '$(value CMD)' | docker exec -i -e SECS_QUIET=1 $(CONTAINER) \
+	  /usr/local/bin/secs-entrypoint zsh -s
+
+gui-shell: _need-docker
+	@$(MAKE) --no-print-directory up X11=1
+	@$(MAKE) --no-print-directory _x11-allow
+	@$(COMPOSE) -f compose.yaml -f compose.x11.yaml exec $(CONTAINER) /usr/local/bin/secs-entrypoint zsh
+
+dock-shell: _need-docker
+	@$(MAKE) --no-print-directory up DOCKER=1
+	@$(COMPOSE) -f compose.yaml -f compose.docker.yaml exec $(CONTAINER) /usr/local/bin/secs-entrypoint zsh
+
+gpu-shell: _need-docker
+	@test -d /dev/dri || { echo "no /dev/dri on this host - nothing to pass through"; exit 1; }
+	@$(MAKE) --no-print-directory up GPU=1
+
+status: _need-docker
+	@docker ps -a --filter name=^/$(CONTAINER)$$ --format 'container: {{.Names}}  {{.Status}}  ({{.Image}})' 2>/dev/null | grep . || echo "container: not created"
+	@docker image inspect --format 'image    : {{.RepoTags}}  {{.Size}} bytes  created {{.Created}}' secs/toolbox:local 2>/dev/null || echo "image    : not built"
+	@docker volume ls --filter name=secs --format 'volume   : {{.Name}}' 2>/dev/null | grep . || true
+
+logs:
+	@docker logs --tail 40 $(CONTAINER) 2>/dev/null || echo "no container '$(CONTAINER)'"
+
+down: _need-docker
+	@$(COMPOSE) $(COMPOSE_ARGS) down
+
+reset: _need-docker
+	@$(COMPOSE) -f compose.yaml down -v --remove-orphans
+	@echo "container and its volumes removed; evidence under engagements/ and the image stay"
 
 # ============================================================================
 # Install

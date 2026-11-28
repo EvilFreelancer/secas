@@ -4,6 +4,8 @@ A catalog of Agent Skills and skill collections that help AI coding agents (Clau
 
 > Supply-chain warning: skills are third-party instructions the agent will follow. Snyk's "ToxicSkills" research reported prompt injection in about 36% of tested skills and thousands of malicious payloads across the ecosystem. Review every `SKILL.md` before installing, prefer reputable authors, and run untrusted tooling in an isolated lab. Use these skills only for authorized testing.
 
+> Runtime note: this project's own toolbox container ([container-environment.md](container-environment.md)) is where the tooling these skills call is installed. It is a convenience sandbox, not a kernel boundary - for a genuinely hostile sample, detonate in a disposable VM instead.
+
 ## Multi-skill collections and plugins
 
 - **Anthropic Cybersecurity Skills** (mukul975) - the largest collection listed here: 817 task-scoped skills across 29 domains (cloud, threat hunting, threat intelligence, DFIR, malware analysis, OT/ICS, mobile, phishing, ransomware, deception and more), each a `SKILL.md` with YAML frontmatter and mapped to six frameworks (MITRE ATT&CK v19.1, NIST CSF 2.0, MITRE D3FEND, MITRE ATLAS, NIST AI RMF, MITRE F3); ships as an installable Claude Code plugin/marketplace, Apache-2.0. Its skills are far more granular than this project's broad umbrella Skills, so treat it as a reference library and per-technique source rather than a drop-in replacement; https://github.com/mukul975/Anthropic-Cybersecurity-Skills ;

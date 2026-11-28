@@ -1,0 +1,65 @@
+# SECS toolbox - the whole security toolchain in one container.
+#
+# Run it with the make front door (`make up`, `make shell`), not by hand: the
+# targets assemble the optional override files and pass the host uid/gid.
+#
+# Networking is `host`, deliberately. The toolchain has to reach the LAN (scans,
+# poisoning, reverse shells back to the host) and the local Metasploitable 3 lab,
+# which publishes its services on the host loopback. Bridge networking would hide
+# both. The cost is that container listeners share the host port space.
+name: secs
+
+services:
+  secs:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      args:
+        HOST_UID: ${HOST_UID:-1000}
+        HOST_GID: ${HOST_GID:-1000}
+        http_proxy: ${PROXY_URL:-}
+        https_proxy: ${PROXY_URL:-}
+        no_proxy: ${NO_PROXY_LIST:-localhost,127.0.0.1,::1}
+    image: secs/toolbox:local
+    container_name: secs
+    hostname: secs
+    # keeps `sudo` from warning about an unresolvable hostname
+    extra_hosts:
+      - "secs:127.0.0.1"
+    network_mode: host
+
+    # Raw packets and spoofing. Not --privileged: this is what the work needs and
+    # nothing more. SYS_PTRACE is for gdb/strace against local processes.
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+      - SYS_PTRACE
+
+    stdin_open: true
+    tty: true
+    init: true
+    working_dir: /secs
+
+    volumes:
+      # The repository itself: skills, docs, evidence and the lab disk images.
+      - ./:/secs
+      # Named volumes for what must survive a re-created container.
+      - secs-wordlists:/opt/wordlists
+      - secs-cache:/home/analyst/.cache
+      - secs-local:/home/analyst/.local
+      - secs-msf:/home/analyst/.msf4
+
+    environment:
+      TERM: ${TERM:-xterm-256color}
+      TZ: ${TZ:-UTC}
+      # Egress proxy, for tool and package sources that are only reachable
+      # through one. Empty means direct. Overridden per run, not baked in.
+      http_proxy: ${PROXY_URL:-}
+      https_proxy: ${PROXY_URL:-}
+      no_proxy: ${NO_PROXY_LIST:-localhost,127.0.0.1,::1}
+
+volumes:
+  secs-wordlists:
+  secs-cache:
+  secs-local:
+  secs-msf:

@@ -45,6 +45,12 @@ Assume everything not written to the record is lost: not merely forgotten, but
 Keep these in one file, in the repository or case folder, updated as you go —
 not reconstructed at the end.
 
+In this repo that file is `engagements/<target>/state.md`, written from inside
+the toolbox container (`eng <target>` in the shell creates the folder). The tree
+is bind-mounted from the host, so the record survives the container, is readable
+from the host, and lands next to the evidence it refers to. `/tmp` inside the
+container is not a place for any of it.
+
 ### 1. Scope and authorization
 
 In-scope targets and explicit exclusions, the testing window, the named

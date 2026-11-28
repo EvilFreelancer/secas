@@ -10,6 +10,13 @@ reference, workflow, or payload file you need — do not read all of them.
 
 ## When to Use
 
+Environment note: the tools this skill calls (`trivy`, `grype`, `syft`, `dive`,
+`kubectl`) run inside the toolbox container, but the **docker daemon is not
+mounted by default**. If an image scan or a `docker` command comes back with
+"cannot connect to the Docker daemon", that is the sandbox, not the target -
+say so and ask for a `make dock-shell` start rather than concluding the host has
+no Docker.
+
 - Scanning Docker/OCI images for CVEs (single image or pipeline)
 - Generating or attesting SBOMs (Syft / CycloneDX / SPDX)
 - **Diffing SBOMs across releases to flag newly-introduced CVEs**
