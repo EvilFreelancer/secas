@@ -1,0 +1,17 @@
+# The lab disk images live under dist/ and are mounted at run time, not built in.
+dist/
+
+# Engagement evidence is data, not build input.
+engagements/
+loot/
+
+# Never bake credentials or the repo's VCS history into the image.
+.git/
+.gitignore
+**/.env
+
+# Editor and OS noise.
+**/.idea/
+**/.vscode/
+**/*.swp
+**/.DS_Store

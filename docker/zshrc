@@ -1,0 +1,51 @@
+# SECS analyst shell (zsh).
+#
+# Ergonomics only - no policy. Evidence still goes where AGENTS.md says it goes.
+
+HISTFILE="$HOME/.cache/zsh_history"
+HISTSIZE=50000
+SAVEHIST=50000
+setopt SHARE_HISTORY EXTENDED_HISTORY HIST_IGNORE_ALL_DUPS HIST_REDUCE_BLANKS
+setopt AUTOCD NO_BEEP INTERACTIVE_COMMENTS
+
+# History into a volume, so it survives container re-creation.
+mkdir -p "$HOME/.cache" "$HOME/.local/bin"
+export PATH="$HOME/.local/bin:/opt/wordlists:$PATH"
+export WORDLISTS=/opt/wordlists
+
+# Metasploit keeps its state under $HOME; point the database at a local socket
+# so `msfdb init` works without a systemd instance.
+export MSF_DATABASE_CONFIG="$HOME/.msf4/database.yml"
+
+alias ll='ls -lah --group-directories-first'
+alias la='ls -A --group-directories-first'
+alias pstree='ps -ef --forest'
+alias myip='ip -br -4 a'
+alias ports='ss -tulpn'
+alias listen='ss -ltnp'
+
+# Start in the repo, which is also the working tree the agent reads.
+cd /secs 2>/dev/null || true
+
+# eng <target> - jump into (or create) the engagement folder for a target.
+eng() {
+    [ -n "${1:-}" ] || { echo "usage: eng <target-or-name>"; return 1; }
+    local d="/secs/engagements/$1"
+    mkdir -p "$d" && cd "$d" || return 1
+    echo "engagement dir: $d"
+    [ -f "$d/state.md" ] || printf '# Engagement State - %s\n\n' "$1" > "$d/state.md"
+}
+
+# evidence <name> - tee stdout+stderr into a timestamped evidence file and show it.
+evidence() {
+    local name="${1:-evidence}"
+    local dir="${PWD}"
+    local f="$dir/${name}_$(date +%Y%m%d_%H%M%S).txt"
+    tee -a "$f"
+}
+
+# loot - shared scratch space outside the evidence tree.
+loot() {
+    mkdir -p /secs/loot && cd /secs/loot || return 1
+    echo "loot dir: /secs/loot"
+}

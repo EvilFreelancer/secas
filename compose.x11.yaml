@@ -1,0 +1,14 @@
+# Overlay: X11 forwarding for the GUI tools in the image (Burp Suite, Ghidra,
+# Cutter, Maltego, Autopsy, Wireshark, Zed).
+#
+#   make gui-shell        # or: X11=1 make up
+#
+# The host must allow the container's X client: the make targets run
+# `xhost +local:` for you. Only the socket is shared; the container runs as your
+# uid, so it is a normal local client.
+services:
+  secs:
+    environment:
+      DISPLAY: ${DISPLAY:-:0}
+    volumes:
+      - /tmp/.X11-unix:/tmp/.X11-unix:rw

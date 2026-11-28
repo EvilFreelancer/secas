@@ -1,0 +1,14 @@
+# Overlay: access to the host Docker daemon.
+#
+#   make dock-shell       # or: DOCKER=1 make up
+#
+# Needed by the container-security skill (trivy/grype image scans, dive, running
+# a deliberately vulnerable stack) and by BloodHound CE through the Makefile's
+# WITH=bloodhound target. Mounting the socket is a real privilege grant: the
+# container can start privileged containers on the host.
+services:
+  secs:
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    group_add:
+      - ${DOCKER_GID:-989}

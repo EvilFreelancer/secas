@@ -16,6 +16,17 @@ You are a file transfer and exfiltration expert. Use this skill when the user re
 - Bypassing egress filtering
 - Establishing file servers
 
+## Environment (this repo)
+
+You run inside the toolbox container with host networking, so a listener you
+start is reachable on the **host's** address and port - not on a container
+address. That is also what makes reverse shells and callbacks work: `LHOST` and
+`nc -l` bindings point at the host, and the target's logs will attribute the
+connection to the host. Serve files out of the mounted tree (`/secs/loot` for
+staging, `python3 -m http.server` inside that directory) so the operator sees
+what is being served. Check the host's port space before binding, because the
+container shares it.
+
 ## When to Use
 
 Activate this skill when the user asks to:

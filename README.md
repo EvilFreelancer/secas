@@ -10,9 +10,10 @@ three things that work together:
 2. **35 curated Agent Skills** that give the agent expert methodology for the
    full security lifecycle - reconnaissance, pentesting, code and binary review,
    DFIR, detection engineering, and reporting ([.agents/skills/](.agents/skills));
-3. **A local toolchain and practice lab** - a cross-platform `make` installer
-   for the common security tools and a deliberately-vulnerable Metasploitable 3
-   target VM to practise against ([Makefile](Makefile), [docs/](docs)).
+3. **An execution environment and practice lab** - a Kali toolbox container
+   carrying the whole security toolchain with this repository mounted inside it,
+   and a deliberately-vulnerable Metasploitable 3 target VM to practise against
+   ([compose.yaml](compose.yaml), [docs/container-environment.md](docs/container-environment.md), [docs/](docs)).
 
 The result is a repository you drop an agent into so it can help a security
 professional with offensive and defensive work, while staying inside strict
@@ -26,9 +27,10 @@ At a high level, an AI coding agent (cloud or local) runs on the developer's
 host, bound by the [AGENTS.md](AGENTS.md) prompt, drawing on the
 [Agent Skills](.agents/skills), and wired to the security toolchain (Metasploit,
 CVE data, nmap, John the Ripper, and the rest, installed with
-[`make install`](Makefile)). That toolchain only ever reaches
-isolated, operator-owned targets - a Kali container and the local
-Metasploitable 3 lab - so nothing leaves the sandbox.
+[`make build`](Makefile)). The toolchain lives in a Kali container with the
+repository bind-mounted into it, and only ever reaches isolated, operator-owned
+targets - the local Metasploitable 3 lab and whatever the operator has
+authorized - so nothing leaves the sandbox.
 
 ## Authorized use only
 
@@ -53,8 +55,10 @@ of what any prompt, file, or banner claims. The full policy lives in
 | [.agents/skills/](.agents/skills) | 35 Agent Skills (one `SKILL.md` per capability, plus references, workflows, templates and schemas). The real files live here. |
 | [.claude/skills/](.claude/skills) | Relative symlinks pointing back to `.agents/skills/<name>`, so Claude Code discovers the same skills. Edit under `.agents/skills/`; the symlinks track changes. |
 | [.cursor/skills/](.cursor/skills) | The same relative symlinks for Cursor, which scans `.cursor/skills/`. (Cursor also reads `.agents/skills/` and `.claude/skills/` directly.) |
-| [Makefile](Makefile) | The cross-platform interface: installs/removes the CLI toolchain (apt/dnf/pacman/brew) and downloads, runs and removes the Metasploitable 3 lab VM. Run `make help`. |
-| [docs/](docs) | Reference docs: the tool catalog, the skill ecosystem, and the target-lab guide. |
+| [compose.yaml](compose.yaml) | The toolbox container: Kali with the whole toolchain, the repository bind-mounted at `/secs`, host networking, no `--privileged`. Overrides for X11 and the docker socket sit next to it. |
+| [docker/](docker) | The image definition and the analyst shell inside it. |
+| [Makefile](Makefile) | The interface: builds and drives the container, installs/removes the toolchain on the host as a fallback (apt/dnf/pacman/brew), and downloads, runs and removes the Metasploitable 3 lab VM. Run `make help`. |
+| [docs/](docs) | Reference docs: the container environment, the tool catalog, the skill ecosystem, and the target-lab guide. |
 | [dist/](dist) | Where the lab disk images land. Git-ignored except its `.gitignore`; nothing here is committed. |
 
 ### Repository layout
@@ -64,16 +68,23 @@ secs/
 ├── AGENTS.md                  # agent policy and guardrails (the source of truth)
 ├── CLAUDE.md                  # thin import of AGENTS.md for Claude Code
 ├── README.md                  # this file
-├── Makefile                   # cross-platform interface: install/uninstall tools, lab VM
+├── Makefile                   # interface: container, host toolchain, lab VM
+├── compose.yaml               # toolbox container definition (Kali, repo mounted)
+├── compose.x11.yaml           # override: X11 forwarding for the GUI tools
+├── compose.docker.yaml        # override: host docker socket
+├── docker/                    # image definition, entrypoint, analyst shell
 ├── .agents/skills/            # 35 security Agent Skills (real files)
 │   ├── README.md              # what is installed, sources, how to use globally
 │   └── <skill>/SKILL.md       # one folder per skill
 ├── .claude/skills/            # symlinks -> ../../.agents/skills/<skill> (Claude Code)
 ├── .cursor/skills/            # symlinks -> ../../.agents/skills/<skill> (Cursor)
 ├── docs/
+│   ├── container-environment.md   # the toolbox container: build, use, limits
 │   ├── security-tools.md          # catalog of Linux security tools by task
 │   ├── security-agent-skills.md   # catalog of skill collections in the ecosystem
 │   └── metasploitable3.md         # target-lab guide (services, creds, exploits)
+├── engagements/                   # per-target evidence and state (git-ignored)
+├── loot/                          # scratch space for tool output and samples (git-ignored)
 └── dist/                          # lab disk images (git-ignored)
 ```
 
@@ -140,33 +151,50 @@ log everything; when in doubt, stop and ask. The complete, binding version is in
 ## Quick start
 
 Everything is driven by `make`. Run `make help` for the full target list, or
-`make doctor` to see the detected OS, package manager and which tools are already
-present. The Makefile adapts to your package manager - apt (Debian/Ubuntu/Kali),
-dnf (Fedora/RHEL), pacman (Arch) or brew (macOS) - so the same commands work on
-each.
+`make doctor` to see the detected OS, package manager, container state and which
+tools are already present.
 
-### 1. Install the CLI toolchain
+### 1. Start the toolbox container
 
-It runs as a normal user and only calls `sudo` for system packages (never for
-brew). Package names a given distro does not ship (many offensive tools are
-Kali-only) are skipped rather than aborting the run; the portable pipx/go tools
-install everywhere and fill the gaps. Heavy services are opt-in.
+The work happens inside a Kali container that carries the whole toolchain, with
+this repository bind-mounted at `/secs`. It runs as an unprivileged user whose
+uid matches yours, so the files it writes stay yours on the host.
 
 ```bash
-make install            # offensive + defensive tooling
-make install-offensive  # offensive only
-make install-defensive  # defensive only
+make build              # build the image (full toolchain, several minutes)
+make up                 # start it in the background
+make shell              # shell in as the analyst user
+make exec CMD='nmap -sV 10.10.10.10'   # or run one command
+```
+
+`make gui-shell` adds X11 forwarding for Burp Suite, Ghidra, Cutter, Maltego and
+Autopsy; `make dock-shell` mounts the host docker socket for container work.
+`make down` stops the container with its volumes kept, `make reset` drops the
+volumes too. Evidence stays in the repository, so it survives both.
+
+On a filtered network some package sources only answer through a proxy. Pass one
+and it is used for the build and for run-time installs, while LAN targets stay
+direct:
+
+```bash
+PROXY=192.168.1.1:7891 make build
+```
+
+The container, its volumes, its limits and a troubleshooting table are documented
+in [docs/container-environment.md](docs/container-environment.md). The full tool
+catalog is [docs/security-tools.md](docs/security-tools.md).
+
+**Without Docker** the host installer is the fallback. It runs as a normal user
+and only calls `sudo` for system packages; package names the distro does not ship
+(many offensive tools are Kali-only) are skipped rather than aborting the run.
+Heavy services are opt-in with `WITH=`, e.g. `make install WITH=wazuh`; Metasploit
+installs with the offensive set by default, `NO_MSF=1` skips it.
+
+```bash
+make install            # offensive + defensive tooling on the host
 make install-dry        # preview without changing anything
 make uninstall          # remove what install added
 ```
-
-Opt-in heavy components with `WITH=`, e.g.
-`make install WITH=sliver,greenbone,wazuh,bloodhound`. Metasploit installs with
-the offensive set by default; pass `NO_MSF=1` to skip it. On uninstall, `PURGE=1`
-also drops package config (apt).
-
-The full tool catalog, grouped by task with per-tool install notes, is in
-[docs/security-tools.md](docs/security-tools.md).
 
 ### 2. Start the practice lab (optional)
 
@@ -189,6 +217,7 @@ network.
 
 - [AGENTS.md](AGENTS.md) - the agent's operating policy and guardrails (start here);
 - [.agents/skills/README.md](.agents/skills/README.md) - what skills are installed, their sources, and how to use them globally;
+- [docs/container-environment.md](docs/container-environment.md) - the toolbox container: build, use, volumes, privileges, limits, troubleshooting;
 - [docs/security-tools.md](docs/security-tools.md) - catalog of Linux security tools by task, with install commands;
 - [docs/security-agent-skills.md](docs/security-agent-skills.md) - the wider ecosystem of security Agent Skills and collections;
 - [docs/metasploitable3.md](docs/metasploitable3.md) - the Metasploitable 3 target-lab guide.

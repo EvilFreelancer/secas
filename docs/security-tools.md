@@ -6,6 +6,12 @@ Installation commands target Debian, Ubuntu and Kali Linux. On Kali and Parrot O
 
 > Legal note: use these tools only against systems you own or are explicitly authorized to test. Unauthorized access, scanning or exploitation is illegal in most jurisdictions.
 
+> Runtime note: the whole catalog below ships preinstalled in the project's
+> toolbox container - see [container-environment.md](container-environment.md)
+> and `make shell`. The `apt`, `pipx` and `go install` commands here are for
+> extending that toolchain at run time or for a host install (the Docker-less
+> fallback), not a prerequisite of normal work.
+
 ## Table of Contents
 
 - [Network Reconnaissance and Scanning](#network-reconnaissance-and-scanning)
